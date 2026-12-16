@@ -1,3 +1,4 @@
+//? if fabric {
 package com.dupernite.duperautowalk.compat;
 
 import com.dupernite.duperautowalk.config.AutoWalkConfig;
@@ -11,3 +12,4 @@ public class ModMenuAPI implements ModMenuApi {
         return AutoWalkConfig::createScreen;
     }
 }
+//?}

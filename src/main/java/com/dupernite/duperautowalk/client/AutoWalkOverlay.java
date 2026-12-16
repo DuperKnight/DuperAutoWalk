@@ -2,58 +2,38 @@ package com.dupernite.duperautowalk.client;
 
 import com.dupernite.duperautowalk.DuperAutoWalk;
 import com.dupernite.duperautowalk.config.AutoWalkConfig;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.RenderTickCounter;
-import net.minecraft.util.Identifier;
-import com.dupernite.duperautowalk.event.keyInputHandler;
-import net.minecraft.client.gui.DrawContext;
-import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement;
-import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
-import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
-import net.minecraft.client.gl.RenderPipelines;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+//? if >=26.4 {
+import net.minecraft.client.gui.GuiPipeline;
+//?} else {
+/*import net.minecraft.client.renderer.RenderPipelines;
+*///?}
+import net.minecraft.resources.Identifier;
 
-public class AutoWalkOverlay implements HudElement {
-    private static final Identifier TEXTURE = Identifier.of(DuperAutoWalk.MOD_ID,
-            "textures/gui/autowalk.png");
+public final class AutoWalkOverlay {
+    private static final Identifier TEXTURE = Identifier.fromNamespaceAndPath(
+            DuperAutoWalk.MOD_ID,
+            "textures/gui/autowalk.png"
+    );
 
-    public static void register() {
-        HudElementRegistry.attachElementAfter(VanillaHudElements.SUBTITLES, Identifier.of(DuperAutoWalk.MOD_ID, "autowalk_hud"), new AutoWalkOverlay());
+    private AutoWalkOverlay() {
     }
 
-    @Override
-    public void render(DrawContext drawContext, RenderTickCounter tickCounter) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if(client != null && keyInputHandler.isOn && AutoWalkConfig.isHudFeedbackEnabled()){
-            int width = client.getWindow().getScaledWidth();
-            int height = client.getWindow().getScaledHeight();
-            int x = 0;
-            int y = 0;
-            int size_x = AutoWalkConfig.getIconSize();
-            int size_y = AutoWalkConfig.getIconSize();
+    public static void render(GuiGraphicsExtractor graphics) {
+        Minecraft client = Minecraft.getInstance();
+        if (client != null && AutoWalkController.isEnabled() && AutoWalkConfig.isHudFeedbackEnabled()) {
+            int width = client.getWindow().getGuiScaledWidth();
+            int height = client.getWindow().getGuiScaledHeight();
+            int size = AutoWalkConfig.getIconSize();
+            int x = AutoWalkConfig.resolveX(width, size);
+            int y = AutoWalkConfig.resolveY(height, size);
 
-            switch (AutoWalkConfig.getPosition()) {
-                case BOTTOM_LEFT-> y = height - size_y - 1;
-                case BOTTOM_RIGHT -> {
-                    x = width - size_x - 1;
-                    y = height - size_y - 1;
-                }
-                case MIDDLE_LEFT -> y = height / 2 - size_y / 2;
-                case MIDDLE_RIGHT -> {
-                    x = width - size_x - 1;
-                    y = height / 2 - size_y / 2;
-                }
-                case TOP_LEFT -> y = 1;
-                case TOP_RIGHT -> {
-                    x = width - size_x - 1;
-                    y = 1;
-                }
-                case CUSTOM -> {
-                    x = AutoWalkConfig.getCoords_x();
-                    y = AutoWalkConfig.getCoords_y();
-                }
-            }
-
-            drawContext.drawTexture(RenderPipelines.GUI_TEXTURED, TEXTURE, x, y, 0, 0, size_x, size_y, 16, 16, 16, 16);
+            //? if >=26.4 {
+            graphics.blit(GuiPipeline.TEXTURED, TEXTURE, x, y, 0.0F, 0.0F, size, size, 16, 16, 16, 16);
+            //?} else {
+            /*graphics.blit(RenderPipelines.GUI_TEXTURED, TEXTURE, x, y, 0.0F, 0.0F, size, size, 16, 16, 16, 16);
+            *///?}
         }
     }
 }

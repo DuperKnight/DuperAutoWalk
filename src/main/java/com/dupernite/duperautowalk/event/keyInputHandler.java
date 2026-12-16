@@ -1,83 +1,70 @@
 package com.dupernite.duperautowalk.event;
 
-
-import com.dupernite.duperautowalk.config.AutoWalkConfig;
+import com.dupernite.duperautowalk.DuperAutoWalk;
+import com.dupernite.duperautowalk.client.AutoWalkController;
+import com.mojang.blaze3d.platform.InputConstants;
+//? if fabric {
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.util.InputUtil;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-//? if >=1.21.9 {
-/*import net.minecraft.util.Identifier;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+//?} else {
+/*import net.minecraft.client.Minecraft;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 *///?}
-import org.lwjgl.glfw.GLFW;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.resources.Identifier;
+
+//? if neoforge {
+/*@EventBusSubscriber(modid = DuperAutoWalk.MOD_ID, value = Dist.CLIENT)
+*///?}
 public class keyInputHandler {
-    //? if >=1.21.9 {
-    /*public static final KeyBinding.Category CATEGORY = KeyBinding.Category.create(Identifier.of("duperautowalk", "key_category"));
-    *///?} else {
-    public static final String CATEGORY = "key.category";
-    //?}
+    public static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(
+            Identifier.fromNamespaceAndPath(DuperAutoWalk.MOD_ID, "key_category")
+    );
     public static final String KEY_AUTO_WALK = "key.duperautowalk.autowalk";
     public static final String KEY_OPEN_CONFIG = "key.duperautowalk.config";
 
-    public static KeyBinding autoWalkKey;
-    public static KeyBinding configKey;
+    public static KeyMapping autoWalkKey;
+    public static KeyMapping configKey;
 
-    public static boolean isOn = false;
-    private static boolean ForwardKeyState = false;
-
-    public static void registerKeyInputs() {
-        ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (configKey.wasPressed()) {
-                MinecraftClient.getInstance().setScreen(AutoWalkConfig.createScreen(null));
-            }
-            if (autoWalkKey.wasPressed()) {
-                isOn = !isOn;
-
-                if (client.player != null && AutoWalkConfig.isChatFeedbackEnabled()) {
-                    if(isOn){
-                        client.player.sendMessage(Text.translatable("chat.duperautowalk.autowalk.enabled").formatted(Formatting.GREEN), false);
-                    } else {
-                        client.player.sendMessage(Text.translatable("chat.duperautowalk.autowalk.disabled").formatted(Formatting.RED), false);
-                    }
-                }
-            }
-
-            if (MinecraftClient.getInstance().options.backKey.wasPressed()){
-                isOn = false;
-                if (client.player != null && AutoWalkConfig.isChatFeedbackEnabled() && ForwardKeyState) {
-                    client.player.sendMessage(Text.translatable("chat.duperautowalk.autowalk.disabled").formatted(Formatting.RED), false);
-                }
-            }
-
-            if (isOn) {
-                MinecraftClient.getInstance().options.forwardKey.setPressed(true);
-                ForwardKeyState = true;
-            } else if (ForwardKeyState) {
-                MinecraftClient.getInstance().options.forwardKey.setPressed(false);
-                ForwardKeyState = false;
-            }
-        });
+    private static KeyMapping createAutoWalkKey() {
+        return new KeyMapping(
+                KEY_AUTO_WALK,
+                InputConstants.KEY_Z,
+                CATEGORY
+        );
     }
 
+    private static KeyMapping createConfigKey() {
+        return new KeyMapping(
+                KEY_OPEN_CONFIG,
+                InputConstants.UNKNOWN.getValue(),
+                CATEGORY
+        );
+    }
+
+    //? if fabric {
     public static void register() {
-        autoWalkKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                        KEY_AUTO_WALK,
-                        InputUtil.Type.KEYSYM,
-                        GLFW.GLFW_KEY_Z,
-                        CATEGORY
-                )
-        );
-        configKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                        KEY_OPEN_CONFIG,
-                        InputUtil.Type.KEYSYM,
-                        GLFW.GLFW_KEY_UNKNOWN,
-                        CATEGORY
-                )
-        );
-
-        registerKeyInputs();
+        autoWalkKey = KeyMappingHelper.registerKeyMapping(createAutoWalkKey());
+        configKey = KeyMappingHelper.registerKeyMapping(createConfigKey());
+        ClientTickEvents.END_CLIENT_TICK.register(AutoWalkController::onClientTickEnd);
     }
+    //?} else {
+    /*@SubscribeEvent
+    public static void registerKeyMappings(RegisterKeyMappingsEvent event) {
+        event.registerCategory(CATEGORY);
+        autoWalkKey = createAutoWalkKey();
+        configKey = createConfigKey();
+        event.register(autoWalkKey);
+        event.register(configKey);
+    }
+
+    @SubscribeEvent
+    public static void onClientTick(ClientTickEvent.Post event) {
+        AutoWalkController.onClientTickEnd(Minecraft.getInstance());
+    }
+    *///?}
 }

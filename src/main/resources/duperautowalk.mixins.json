@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.dupernite.duperautowalk.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "ClientInputAccessor",
+    "LocalPlayerAutoWalkMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

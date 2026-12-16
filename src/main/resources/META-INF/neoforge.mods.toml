@@ -1,0 +1,28 @@
+modLoader="javafml"
+loaderVersion="[1,)"
+license="MIT"
+
+[[mods]]
+modId="duperautowalk"
+version="${modVersion}"
+displayName="Duper's AutoWalk"
+description="A simple mod that allows you to walk without holding the forward key."
+authors="DuperKnight"
+iconFile="assets/duperautowalk/icon.png"
+
+[[mixins]]
+config="duperautowalk.mixins.json"
+
+[[dependencies.duperautowalk]]
+modId="neoforge"
+type="required"
+versionRange="${neoforgeRange}"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.duperautowalk]]
+modId="minecraft"
+type="required"
+versionRange="${mcVersionRange}"
+ordering="NONE"
+side="BOTH"

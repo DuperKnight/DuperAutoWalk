@@ -4,36 +4,36 @@ import com.dupernite.duperautowalk.DuperAutoWalk;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
-import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.RenderPipelines;
-//? if >=1.21.9 {
-/*import net.minecraft.client.gui.Click;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+//? if >=26.4 {
+import net.minecraft.client.gui.GuiPipeline;
+//?} else {
+/*import net.minecraft.client.renderer.RenderPipelines;
 *///?}
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-//? if >=1.21.9 {
-/*import net.minecraft.client.input.KeyInput;
-*///?}
-import net.minecraft.client.util.InputUtil;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import org.lwjgl.glfw.GLFW;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 
 import java.io.File;
 import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.lang.reflect.Type;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 
 public final class AutoWalkConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final File CONFIG_FILE = new File(FabricLoader.getInstance().getConfigDir().toFile(), "duperautowalk.json");
     private static final int MIN_ICON_SIZE = 8;
     private static final int MAX_ICON_SIZE = 64;
+    private static File configFile = new File("config/duperautowalk.json");
 
     public enum positionEnum {
         TOP_LEFT,
@@ -73,21 +73,26 @@ public final class AutoWalkConfig {
     private static feedbackEnum feedback = feedbackEnum.HUD;
     private static boolean hudFeedback = true;
     private static boolean chatFeedback = false;
+    private static boolean walkInGui = true;
     private static sizeEnum size = sizeEnum.SIXTEEN;
     private static int iconSize = sizeEnum.SIXTEEN.pixels();
     private static int coords_x = 16;
     private static int coords_y = 16;
+    private static double relativeX = 0.0;
+    private static double relativeY = 0.0;
+    private static boolean hasRelativeCoords = false;
 
     private AutoWalkConfig() {
     }
 
-    public static void load() {
-        if (!CONFIG_FILE.exists()) {
+    public static void load(Path configDir) {
+        configFile = configDir.resolve("duperautowalk.json").toFile();
+        if (!configFile.exists()) {
             save();
             return;
         }
 
-        try (FileReader reader = new FileReader(CONFIG_FILE)) {
+        try (FileReader reader = new FileReader(configFile)) {
             Type type = new TypeToken<Map<String, Object>>() {}.getType();
             Map<String, Object> config = GSON.fromJson(reader, type);
             if (config == null) {
@@ -108,30 +113,50 @@ public final class AutoWalkConfig {
             if (config.get("chat_feedback") instanceof Boolean value) {
                 chatFeedback = value;
             }
+            if (config.get("walk_in_gui") instanceof Boolean value) {
+                walkInGui = value;
+            }
             size = readEnum(config.get("size"), sizeEnum.class, sizeEnum.SIXTEEN);
             iconSize = clamp(readInt(config.get("size_pixels"), size.pixels()), MIN_ICON_SIZE, MAX_ICON_SIZE);
             coords_x = readInt(config.get("coords_x"), 16);
             coords_y = readInt(config.get("coords_y"), 16);
+            if (config.get("relative_x") instanceof Number relX && config.get("relative_y") instanceof Number relY) {
+                relativeX = clampDouble(relX.doubleValue(), 0.0, 1.0);
+                relativeY = clampDouble(relY.doubleValue(), 0.0, 1.0);
+                hasRelativeCoords = true;
+            } else {
+                hasRelativeCoords = false;
+            }
         } catch (IOException e) {
-            DuperAutoWalk.LOGGER.error("Failed to load config {}", CONFIG_FILE.getAbsolutePath(), e);
+            DuperAutoWalk.LOGGER.error("Failed to load config {}", configFile.getAbsolutePath(), e);
         }
     }
 
     public static void save() {
+        File parentDir = configFile.getParentFile();
+        if (parentDir != null && !parentDir.exists()) {
+            parentDir.mkdirs();
+        }
+
         Map<String, Object> config = new HashMap<>();
         config.put("position", position.name());
         config.put("feedback", getFeedback().name());
         config.put("hud_feedback", hudFeedback);
         config.put("chat_feedback", chatFeedback);
+        config.put("walk_in_gui", walkInGui);
         config.put("size", size.name());
         config.put("size_pixels", iconSize);
         config.put("coords_x", coords_x);
         config.put("coords_y", coords_y);
+        if (hasRelativeCoords) {
+            config.put("relative_x", relativeX);
+            config.put("relative_y", relativeY);
+        }
 
-        try (FileWriter writer = new FileWriter(CONFIG_FILE)) {
+        try (FileWriter writer = new FileWriter(configFile)) {
             GSON.toJson(config, writer);
         } catch (IOException e) {
-            DuperAutoWalk.LOGGER.error("Failed to save config {}", CONFIG_FILE.getAbsolutePath(), e);
+            DuperAutoWalk.LOGGER.error("Failed to save config {}", configFile.getAbsolutePath(), e);
         }
     }
 
@@ -154,6 +179,10 @@ public final class AutoWalkConfig {
         return chatFeedback;
     }
 
+    public static boolean isWalkInGuiEnabled() {
+        return walkInGui;
+    }
+
     public static positionEnum getPosition() {
         return position;
     }
@@ -174,6 +203,31 @@ public final class AutoWalkConfig {
         return coords_y;
     }
 
+    public static int resolveX(int screenWidth, int size) {
+        int maxX = Math.max(0, screenWidth - size);
+        int rawX = switch (position) {
+            case TOP_LEFT, MIDDLE_LEFT, BOTTOM_LEFT -> 0;
+            case TOP_RIGHT, MIDDLE_RIGHT, BOTTOM_RIGHT -> screenWidth - size - 1;
+            case CUSTOM -> hasRelativeCoords
+                    ? (int) Math.round(relativeX * maxX)
+                    : coords_x;
+        };
+        return clamp(rawX, 0, maxX);
+    }
+
+    public static int resolveY(int screenHeight, int size) {
+        int maxY = Math.max(0, screenHeight - size);
+        int rawY = switch (position) {
+            case TOP_LEFT, TOP_RIGHT -> 1;
+            case MIDDLE_LEFT, MIDDLE_RIGHT -> screenHeight / 2 - size / 2;
+            case BOTTOM_LEFT, BOTTOM_RIGHT -> screenHeight - size - 1;
+            case CUSTOM -> hasRelativeCoords
+                    ? (int) Math.round(relativeY * maxY)
+                    : coords_y;
+        };
+        return clamp(rawY, 0, maxY);
+    }
+
     private static void setChatFeedback(boolean value) {
         chatFeedback = value;
         feedback = getFeedback();
@@ -183,6 +237,11 @@ public final class AutoWalkConfig {
     private static void setHudFeedback(boolean value) {
         hudFeedback = value;
         feedback = getFeedback();
+        save();
+    }
+
+    private static void setWalkInGui(boolean value) {
+        walkInGui = value;
         save();
     }
 
@@ -203,11 +262,39 @@ public final class AutoWalkConfig {
         save();
     }
 
-    private static void setCustomCoords(int x, int y) {
-        coords_x = x;
-        coords_y = y;
+    private static void setCustomCoords(int x, int y, int screenWidth, int screenHeight) {
+        int maxX = Math.max(0, screenWidth - iconSize);
+        int maxY = Math.max(0, screenHeight - iconSize);
+        coords_x = clamp(x, 0, maxX);
+        coords_y = clamp(y, 0, maxY);
+        relativeX = maxX > 0 ? clampDouble((double) coords_x / maxX, 0.0, 1.0) : 0.0;
+        relativeY = maxY > 0 ? clampDouble((double) coords_y / maxY, 0.0, 1.0) : 0.0;
+        hasRelativeCoords = true;
         position = positionEnum.CUSTOM;
         save();
+    }
+
+    private static void resetHudLayout() {
+        position = positionEnum.TOP_LEFT;
+        size = sizeEnum.SIXTEEN;
+        iconSize = sizeEnum.SIXTEEN.pixels();
+        coords_x = 16;
+        coords_y = 16;
+        relativeX = 0.0;
+        relativeY = 0.0;
+        hasRelativeCoords = false;
+        save();
+    }
+
+    private static void openScreen(Minecraft minecraft, Screen screen) {
+        if (minecraft == null) {
+            return;
+        }
+        //? if >=26.2 {
+        minecraft.gui.setScreen(screen);
+        //?} else {
+        /*minecraft.setScreen(screen);
+        *///?}
     }
 
     private static <T extends Enum<T>> T readEnum(Object value, Class<T> enumType, T fallback) {
@@ -241,11 +328,127 @@ public final class AutoWalkConfig {
         return value < min ? min : Math.min(value, max);
     }
 
+    private static double clampDouble(double value, double min, double max) {
+        return value < min ? min : Math.min(value, max);
+    }
+
+    private static <T extends Enum<T>> T next(T current) {
+        T[] values = current.getDeclaringClass().getEnumConstants();
+        return values[(current.ordinal() + 1) % values.length];
+    }
+
+    private static Component toggleLabel(String key, boolean enabled) {
+        return Component.translatable(
+                key,
+                Component.translatable(enabled ? "duperautowalk.toggle.on" : "duperautowalk.toggle.off")
+        );
+    }
+
     private static final class AutoWalkConfigScreen extends Screen {
+        private final Screen parent;
+
+        private AutoWalkConfigScreen(Screen parent) {
+            super(Component.translatable("config.duperautowalk.title"));
+            this.parent = parent;
+        }
+
+        @Override
+        protected void init() {
+            int gap = 8;
+            int colWidth = Math.min(150, Math.max(100, (this.width - 24 - gap) / 2));
+            int leftX = this.width / 2 - colWidth - gap / 2;
+            int rightX = this.width / 2 + gap / 2;
+            int buttonHeight = 20;
+            int startY = Math.max(44, this.height / 2 - 36);
+
+            addRenderableWidget(Button.builder(hudFeedbackText(), button -> {
+                setHudFeedback(!hudFeedback);
+                button.setMessage(hudFeedbackText());
+            }).bounds(leftX, startY, colWidth, buttonHeight).build());
+
+            addRenderableWidget(Button.builder(chatFeedbackText(), button -> {
+                setChatFeedback(!chatFeedback);
+                button.setMessage(chatFeedbackText());
+            }).bounds(rightX, startY, colWidth, buttonHeight).build());
+
+            addRenderableWidget(Button.builder(walkInGuiText(), button -> {
+                setWalkInGui(!walkInGui);
+                button.setMessage(walkInGuiText());
+            }).bounds(leftX, startY + 24, colWidth, buttonHeight).build());
+
+            addRenderableWidget(Button.builder(positionText(), button -> {
+                setPosition(next(position));
+                button.setMessage(positionText());
+            }).bounds(rightX, startY + 24, colWidth, buttonHeight).build());
+
+            addRenderableWidget(Button.builder(sizeText(), button -> {
+                setSize(next(size));
+                button.setMessage(sizeText());
+            }).bounds(leftX, startY + 48, colWidth, buttonHeight).build());
+
+            addRenderableWidget(Button.builder(
+                    Component.translatable("screen.duperautowalk.config.edit_hud"),
+                    button -> openScreen(this.minecraft, new HudPositionEditorScreen(this))
+            ).bounds(rightX, startY + 48, colWidth, buttonHeight).build());
+
+            int doneWidth = Math.min(200, this.width - 24);
+            int doneY = Math.max(startY + 78, Math.min(this.height - 28, startY + 92));
+            addRenderableWidget(Button.builder(Component.translatable("gui.done"), button -> onClose())
+                    .bounds(this.width / 2 - doneWidth / 2, doneY, doneWidth, buttonHeight)
+                    .build());
+        }
+
+        //? if >=26.4 {
+        @Override
+        public void extractRenderState(GuiGraphicsExtractor graphics) {
+            super.extractRenderState(graphics);
+            graphics.centeredText(this.font, this.title, this.width / 2, 20, 0xFFFFFFFF);
+        }
+        //?} else {
+        /*@Override
+        public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+            super.extractRenderState(graphics, mouseX, mouseY, delta);
+            graphics.centeredText(this.font, this.title, this.width / 2, 20, 0xFFFFFFFF);
+        }
+        *///?}
+
+        @Override
+        public void onClose() {
+            openScreen(this.minecraft, parent);
+        }
+
+        private static Component hudFeedbackText() {
+            return toggleLabel("screen.duperautowalk.config.hud_feedback", hudFeedback);
+        }
+
+        private static Component chatFeedbackText() {
+            return toggleLabel("screen.duperautowalk.config.chat_feedback", chatFeedback);
+        }
+
+        private static Component walkInGuiText() {
+            return toggleLabel("screen.duperautowalk.config.walk_in_gui", walkInGui);
+        }
+
+        private static Component positionText() {
+            return Component.translatable(
+                    "screen.duperautowalk.config.position",
+                    Component.translatable("duperautowalk.position." + position.name().toLowerCase())
+            );
+        }
+
+        private static Component sizeText() {
+            return Component.translatable("screen.duperautowalk.config.size", iconSize, iconSize);
+        }
+    }
+
+    private static final class HudPositionEditorScreen extends Screen {
         private static final int HANDLE_SIZE = 8;
         private static final int PREVIEW_MARGIN = 10;
         private static final int SNAP_TOLERANCE = 4;
-        private static final Identifier TEXTURE = Identifier.of(DuperAutoWalk.MOD_ID, "textures/gui/autowalk.png");
+        private static final Identifier TEXTURE = Identifier.fromNamespaceAndPath(
+                DuperAutoWalk.MOD_ID,
+                "textures/gui/autowalk.png"
+        );
 
         private final Screen parent;
         private int previewX;
@@ -257,12 +460,12 @@ public final class AutoWalkConfig {
         private int resizeStartSize;
         private double resizeStartDistance;
 
-        private ButtonWidget feedbackButton;
-        private ButtonWidget positionButton;
-        private ButtonWidget sizeButton;
+        private Button resetButton;
+        private Button doneButton;
+        private Button helpButton;
 
-        private AutoWalkConfigScreen(Screen parent) {
-            super(Text.translatable("config.duperautowalk.title"));
+        private HudPositionEditorScreen(Screen parent) {
+            super(Component.translatable("screen.duperautowalk.editor.title"));
             this.parent = parent;
             this.previewX = coords_x;
             this.previewY = coords_y;
@@ -272,223 +475,185 @@ public final class AutoWalkConfig {
         protected void init() {
             syncPreviewWithPosition();
 
-            int centerX = this.width / 2;
-            int buttonWidth = 220;
+            int buttonWidth = 76;
+            int helpWidth = 20;
             int buttonHeight = 20;
-            int startY = this.height - 92;
+            int gap = 6;
+            int totalWidth = buttonWidth * 2 + helpWidth + gap * 2;
+            int startX = this.width / 2 - totalWidth / 2;
+            int y = this.height - 28;
 
-            feedbackButton = addDrawableChild(ButtonWidget.builder(feedbackText(), button -> {
-                setChatFeedback(!chatFeedback);
-                button.setMessage(feedbackText());
-            }).dimensions(centerX - buttonWidth / 2, startY, buttonWidth, buttonHeight).build());
+            resetButton = addRenderableWidget(Button.builder(
+                    Component.translatable("screen.duperautowalk.editor.reset"),
+                    button -> {
+                        resetHudLayout();
+                        syncPreviewWithPosition();
+                    }
+            ).bounds(startX, y, buttonWidth, buttonHeight).build());
 
-            positionButton = addDrawableChild(ButtonWidget.builder(positionText(), button -> {
-                setPosition(next(position));
-                syncPreviewWithPosition();
-                button.setMessage(positionText());
-            }).dimensions(centerX - buttonWidth / 2, startY + 24, buttonWidth, buttonHeight).build());
+            doneButton = addRenderableWidget(Button.builder(
+                    Component.translatable("gui.done"),
+                    button -> onClose()
+            ).bounds(startX + buttonWidth + gap, y, buttonWidth, buttonHeight).build());
 
-            sizeButton = addDrawableChild(ButtonWidget.builder(sizeText(), button -> {
-                setSize(next(size));
-                syncPreviewWithPosition();
-                button.setMessage(sizeText());
-            }).dimensions(centerX - buttonWidth / 2, startY + 48, buttonWidth, buttonHeight).build());
-
-            addDrawableChild(ButtonWidget.builder(Text.translatable("gui.done"), button -> close())
-                    .dimensions(centerX - buttonWidth / 2, startY + 72, buttonWidth, buttonHeight)
+            helpButton = addRenderableWidget(Button.builder(
+                    Component.literal("?"),
+                    button -> {}
+            )
+                    .bounds(startX + (buttonWidth + gap) * 2, y, helpWidth, buttonHeight)
+                    .tooltip(Tooltip.create(Component.translatable("screen.duperautowalk.editor.help")))
                     .build());
+
+            setControlsVisible(!dragging && !resizing);
+        }
+
+        //? if >=26.4 {
+        @Override
+        public void extractRenderState(GuiGraphicsExtractor graphics) {
+            super.extractRenderState(graphics);
+            int mouseX = (int) this.minecraft.mouseHandler.getScaledXPos(this.minecraft.getWindow());
+            int mouseY = (int) this.minecraft.mouseHandler.getScaledYPos(this.minecraft.getWindow());
+            extractEditorOverlay(graphics, mouseX, mouseY);
+        }
+        //?} else {
+        /*@Override
+        public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+            super.extractRenderState(graphics, mouseX, mouseY, delta);
+            extractEditorOverlay(graphics, mouseX, mouseY);
+        }
+        *///?}
+
+        private void extractEditorOverlay(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+            if (dragging && !Minecraft.getInstance().hasShiftDown()) {
+                drawGuides(graphics);
+            }
+            drawPreview(graphics, mouseX, mouseY);
+            drawStatusBanner(graphics);
         }
 
         @Override
-        public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-            super.render(context, mouseX, mouseY, delta);
-
-            context.drawCenteredTextWithShadow(textRenderer, this.title, this.width / 2, 12, 0xFFFFFFFF);
-            if (dragging && !isShiftCurrentlyDown()) {
-                drawGuides(context);
-            }
-            drawPreview(context, mouseX, mouseY);
-            context.drawCenteredTextWithShadow(textRenderer, Text.translatable("screen.duperautowalk.config.drag_help"), this.width / 2, this.height - 112, 0xFFAAAAAA);
-            context.drawCenteredTextWithShadow(textRenderer, Text.translatable("screen.duperautowalk.config.coords", previewX, previewY), this.width / 2, this.height - 102, 0xFFCCCCCC);
-        }
-
-        //? if >=1.21.9 {
-        /*@Override
-        public boolean mouseClicked(Click click, boolean doubled) {
-            if (click.button() == 1 && isInsidePreview(click.x(), click.y())) {
+        public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
+            if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT && isInsidePreview(event.x(), event.y())) {
                 setHudFeedback(!hudFeedback);
                 return true;
             }
-            if (click.button() == 0 && isInsidePreview(click.x(), click.y())) {
-                if (isInsideResizeHandle(click.x(), click.y())) {
-                    startResize(click.x(), click.y());
+            if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && isInsidePreview(event.x(), event.y())) {
+                if (isInsideResizeHandle(event.x(), event.y())) {
+                    startResize(event.x(), event.y());
+                    setControlsVisible(false);
                     return true;
                 }
                 dragging = true;
-                dragOffsetX = (int) click.x() - previewX;
-                dragOffsetY = (int) click.y() - previewY;
+                dragOffsetX = (int) event.x() - previewX;
+                dragOffsetY = (int) event.y() - previewY;
+                setControlsVisible(false);
                 return true;
             }
-            return super.mouseClicked(click, doubled);
+            return super.mouseClicked(event, doubled);
         }
-        *///?} else {
-        @Override
-        public boolean mouseClicked(double mouseX, double mouseY, int button) {
-            if (button == 1 && isInsidePreview(mouseX, mouseY)) {
-                setHudFeedback(!hudFeedback);
-                return true;
-            }
-            if (button == 0 && isInsidePreview(mouseX, mouseY)) {
-                if (isInsideResizeHandle(mouseX, mouseY)) {
-                    startResize(mouseX, mouseY);
-                    return true;
-                }
-                dragging = true;
-                dragOffsetX = (int) mouseX - previewX;
-                dragOffsetY = (int) mouseY - previewY;
-                return true;
-            }
-            return super.mouseClicked(mouseX, mouseY, button);
-        }
-        //?}
 
-        //? if >=1.21.9 {
-        /*@Override
-        public boolean mouseDragged(Click click, double deltaX, double deltaY) {
-            if (resizing && click.button() == 0) {
-                resizePreview(click.x(), click.y());
-                return true;
-            }
-            if (dragging && click.button() == 0) {
-                movePreview((int) click.x() - dragOffsetX, (int) click.y() - dragOffsetY, !isShiftDown(click.modifiers()));
-                return true;
-            }
-            return super.mouseDragged(click, deltaX, deltaY);
-        }
-        *///?} else {
         @Override
-        public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
-            if (resizing && button == 0) {
-                resizePreview(mouseX, mouseY);
+        public boolean mouseDragged(MouseButtonEvent event, double deltaX, double deltaY) {
+            if (resizing && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+                resizePreview(event.x(), event.y());
                 return true;
             }
-            if (dragging && button == 0) {
-                movePreview((int) mouseX - dragOffsetX, (int) mouseY - dragOffsetY, !isShiftCurrentlyDown());
+            if (dragging && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+                movePreview((int) event.x() - dragOffsetX, (int) event.y() - dragOffsetY, !event.hasShiftDown());
                 return true;
             }
-            return super.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
+            return super.mouseDragged(event, deltaX, deltaY);
         }
-        //?}
 
-        //? if >=1.21.9 {
-        /*@Override
-        public boolean mouseReleased(Click click) {
-            if (dragging && click.button() == 0) {
+        @Override
+        public boolean mouseReleased(MouseButtonEvent event) {
+            if (dragging && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
                 dragging = false;
-                setCustomCoords(previewX, previewY);
-                if (positionButton != null) {
-                    positionButton.setMessage(positionText());
-                }
+                setControlsVisible(true);
+                setCustomCoords(previewX, previewY, this.width, this.height);
                 return true;
             }
-            if (resizing && click.button() == 0) {
+            if (resizing && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
                 resizing = false;
-                setCustomCoords(previewX, previewY);
+                setControlsVisible(true);
                 setIconSize(iconSize);
-                updateButtons();
+                setCustomCoords(previewX, previewY, this.width, this.height);
                 return true;
             }
-            return super.mouseReleased(click);
+            return super.mouseReleased(event);
         }
-        *///?} else {
-        @Override
-        public boolean mouseReleased(double mouseX, double mouseY, int button) {
-            if (dragging && button == 0) {
-                dragging = false;
-                setCustomCoords(previewX, previewY);
-                if (positionButton != null) {
-                    positionButton.setMessage(positionText());
-                }
-                return true;
-            }
-            if (resizing && button == 0) {
-                resizing = false;
-                setCustomCoords(previewX, previewY);
-                setIconSize(iconSize);
-                updateButtons();
-                return true;
-            }
-            return super.mouseReleased(mouseX, mouseY, button);
-        }
-        //?}
 
-        //? if >=1.21.9 {
-        /*@Override
-        public boolean keyPressed(KeyInput input) {
-            int keyCode = input.key();
-            int step = (input.modifiers() & GLFW.GLFW_MOD_SHIFT) != 0 ? 5 : 1;
+        @Override
+        public boolean keyPressed(KeyEvent event) {
+            int keyCode = event.key();
+            int step = event.hasShiftDown() ? 5 : 1;
             boolean handled = false;
-            if (keyCode == InputUtil.GLFW_KEY_LEFT) {
+            if (keyCode == InputConstants.KEY_LEFT) {
                 movePreview(previewX - step, previewY, false);
                 handled = true;
-            } else if (keyCode == InputUtil.GLFW_KEY_RIGHT) {
+            } else if (keyCode == InputConstants.KEY_RIGHT) {
                 movePreview(previewX + step, previewY, false);
                 handled = true;
-            } else if (keyCode == InputUtil.GLFW_KEY_UP) {
+            } else if (keyCode == InputConstants.KEY_UP) {
                 movePreview(previewX, previewY - step, false);
                 handled = true;
-            } else if (keyCode == InputUtil.GLFW_KEY_DOWN) {
+            } else if (keyCode == InputConstants.KEY_DOWN) {
                 movePreview(previewX, previewY + step, false);
                 handled = true;
             }
 
             if (handled) {
-                setCustomCoords(previewX, previewY);
-                if (positionButton != null) {
-                    positionButton.setMessage(positionText());
-                }
+                setCustomCoords(previewX, previewY, this.width, this.height);
                 return true;
             }
-            return super.keyPressed(input);
+            return super.keyPressed(event);
         }
-        *///?} else {
-        @Override
-        public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-            int step = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0 ? 5 : 1;
-            boolean handled = false;
-            if (keyCode == InputUtil.GLFW_KEY_LEFT) {
-                movePreview(previewX - step, previewY, false);
-                handled = true;
-            } else if (keyCode == InputUtil.GLFW_KEY_RIGHT) {
-                movePreview(previewX + step, previewY, false);
-                handled = true;
-            } else if (keyCode == InputUtil.GLFW_KEY_UP) {
-                movePreview(previewX, previewY - step, false);
-                handled = true;
-            } else if (keyCode == InputUtil.GLFW_KEY_DOWN) {
-                movePreview(previewX, previewY + step, false);
-                handled = true;
-            }
-
-            if (handled) {
-                setCustomCoords(previewX, previewY);
-                if (positionButton != null) {
-                    positionButton.setMessage(positionText());
-                }
-                return true;
-            }
-            return super.keyPressed(keyCode, scanCode, modifiers);
-        }
-        //?}
 
         @Override
-        public void close() {
-            if (this.client != null) {
-                this.client.setScreen(parent);
-            }
+        public void onClose() {
+            openScreen(this.minecraft, parent);
         }
 
-        private void drawPreview(DrawContext context, int mouseX, int mouseY) {
+        private void setControlsVisible(boolean visible) {
+            //? if >=26.4 {
+            if (resetButton != null) {
+                resetButton.setVisible(visible);
+            }
+            if (doneButton != null) {
+                doneButton.setVisible(visible);
+            }
+            if (helpButton != null) {
+                helpButton.setVisible(visible);
+            }
+            //?} else {
+            /*if (resetButton != null) {
+                resetButton.visible = visible;
+            }
+            if (doneButton != null) {
+                doneButton.visible = visible;
+            }
+            if (helpButton != null) {
+                helpButton.visible = visible;
+            }
+            *///?}
+        }
+
+        private void drawStatusBanner(GuiGraphicsExtractor graphics) {
+            boolean activeEdit = dragging || resizing;
+            Component status = Component.translatable("screen.duperautowalk.editor.status", previewX, previewY, iconSize, iconSize);
+
+            int pillWidth = Math.min(this.width - 16, this.font.width(status) + 14);
+            int pillHeight = 16;
+            int pillX = (this.width - pillWidth) / 2;
+            int pillY = previewY < 40
+                    ? this.height - (activeEdit ? 26 : 50)
+                    : 10;
+
+            graphics.fill(pillX, pillY, pillX + pillWidth, pillY + pillHeight, 0x88000000);
+            graphics.centeredText(this.font, status, this.width / 2, pillY + 4, 0xFFFFFFFF);
+        }
+
+        private void drawPreview(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
             int sizePixels = iconSize;
             int right = previewX + sizePixels;
             int bottom = previewY + sizePixels;
@@ -497,21 +662,25 @@ public final class AutoWalkConfig {
 
             int backgroundColor = hudFeedback ? 0xAA2B2B2B : 0x552B2B2B;
             int borderColor = hudFeedback ? 0xFFFFFFFF : 0x88FFFFFF;
-            context.fill(previewX, previewY, right, bottom, backgroundColor);
-            context.fill(previewX, previewY, right, previewY + 1, borderColor);
-            context.fill(previewX, bottom - 1, right, bottom, borderColor);
-            context.fill(previewX, previewY, previewX + 1, bottom, borderColor);
-            context.fill(right - 1, previewY, right, bottom, borderColor);
-            context.drawTexture(RenderPipelines.GUI_TEXTURED, TEXTURE, previewX, previewY, 0, 0, sizePixels, sizePixels, 16, 16, 16, 16, hudFeedback ? 0xFFFFFFFF : 0x75FFFFFF);
+            graphics.fill(previewX, previewY, right, bottom, backgroundColor);
+            graphics.fill(previewX, previewY, right, previewY + 1, borderColor);
+            graphics.fill(previewX, bottom - 1, right, bottom, borderColor);
+            graphics.fill(previewX, previewY, previewX + 1, bottom, borderColor);
+            graphics.fill(right - 1, previewY, right, bottom, borderColor);
+            //? if >=26.4 {
+            graphics.blit(GuiPipeline.TEXTURED, TEXTURE, previewX, previewY, 0.0F, 0.0F, sizePixels, sizePixels, 16, 16, 16, 16, hudFeedback ? 0xFFFFFFFF : 0x75FFFFFF);
+            //?} else {
+            /*graphics.blit(RenderPipelines.GUI_TEXTURED, TEXTURE, previewX, previewY, 0.0F, 0.0F, sizePixels, sizePixels, 16, 16, 16, 16, hudFeedback ? 0xFFFFFFFF : 0x75FFFFFF);
+            *///?}
 
             if (hovering || dragging || resizing) {
                 int handleX = right - HANDLE_SIZE / 2;
                 int handleY = bottom - HANDLE_SIZE / 2;
-                context.fill(handleX, handleY, handleX + HANDLE_SIZE, handleY + HANDLE_SIZE, resizingHover || resizing ? 0xFF40FF40 : 0xC020FF20);
+                graphics.fill(handleX, handleY, handleX + HANDLE_SIZE, handleY + HANDLE_SIZE, resizingHover || resizing ? 0xFF40FF40 : 0xC020FF20);
             }
         }
 
-        private void drawGuides(DrawContext context) {
+        private void drawGuides(GuiGraphicsExtractor graphics) {
             int centerX = this.width / 2;
             int centerY = this.height / 2;
             int sizePixels = iconSize;
@@ -521,24 +690,24 @@ public final class AutoWalkConfig {
             int previewBottom = previewY + sizePixels;
 
             if (Math.abs(previewCenterX - centerX) <= 3) {
-                context.fill(centerX, 0, centerX + 1, this.height, 0x60FF4080);
+                graphics.fill(centerX, 0, centerX + 1, this.height, 0x60FF4080);
             }
             if (Math.abs(previewCenterY - centerY) <= 3) {
-                context.fill(0, centerY, this.width, centerY + 1, 0x60FF4080);
+                graphics.fill(0, centerY, this.width, centerY + 1, 0x60FF4080);
             }
             if (Math.abs(previewX - PREVIEW_MARGIN) <= SNAP_TOLERANCE) {
-                context.fill(PREVIEW_MARGIN, 0, PREVIEW_MARGIN + 1, this.height, 0x70FFAA00);
+                graphics.fill(PREVIEW_MARGIN, 0, PREVIEW_MARGIN + 1, this.height, 0x70FFAA00);
             }
             if (Math.abs(previewRight - (this.width - PREVIEW_MARGIN)) <= SNAP_TOLERANCE) {
                 int x = this.width - PREVIEW_MARGIN;
-                context.fill(x, 0, x + 1, this.height, 0x70FFAA00);
+                graphics.fill(x, 0, x + 1, this.height, 0x70FFAA00);
             }
             if (Math.abs(previewY - PREVIEW_MARGIN) <= SNAP_TOLERANCE) {
-                context.fill(0, PREVIEW_MARGIN, this.width, PREVIEW_MARGIN + 1, 0x70FFAA00);
+                graphics.fill(0, PREVIEW_MARGIN, this.width, PREVIEW_MARGIN + 1, 0x70FFAA00);
             }
             if (Math.abs(previewBottom - (this.height - PREVIEW_MARGIN)) <= SNAP_TOLERANCE) {
                 int y = this.height - PREVIEW_MARGIN;
-                context.fill(0, y, this.width, y + 1, 0x70FFAA00);
+                graphics.fill(0, y, this.width, y + 1, 0x70FFAA00);
             }
         }
 
@@ -592,92 +761,15 @@ public final class AutoWalkConfig {
             iconSize = nextSize;
             size = closestSize(iconSize);
             movePreview(previewX, previewY, false);
-            updateButtons();
         }
 
         private void syncPreviewWithPosition() {
-            int sizePixels = iconSize;
-            int screenWidth = MinecraftClient.getInstance().getWindow().getScaledWidth();
-            int screenHeight = MinecraftClient.getInstance().getWindow().getScaledHeight();
-
-            switch (position) {
-                case TOP_LEFT -> {
-                    previewX = 0;
-                    previewY = 1;
-                }
-                case TOP_RIGHT -> {
-                    previewX = screenWidth - sizePixels - 1;
-                    previewY = 1;
-                }
-                case MIDDLE_LEFT -> {
-                    previewX = 0;
-                    previewY = screenHeight / 2 - sizePixels / 2;
-                }
-                case MIDDLE_RIGHT -> {
-                    previewX = screenWidth - sizePixels - 1;
-                    previewY = screenHeight / 2 - sizePixels / 2;
-                }
-                case BOTTOM_LEFT -> {
-                    previewX = 0;
-                    previewY = screenHeight - sizePixels - 1;
-                }
-                case BOTTOM_RIGHT -> {
-                    previewX = screenWidth - sizePixels - 1;
-                    previewY = screenHeight - sizePixels - 1;
-                }
-                case CUSTOM -> {
-                    previewX = coords_x;
-                    previewY = coords_y;
-                }
-            }
-            movePreview(previewX, previewY, false);
-        }
-
-        private Text feedbackText() {
-            return Text.translatable("screen.duperautowalk.config.chat_feedback", Text.translatable(chatFeedback ? "duperautowalk.toggle.on" : "duperautowalk.toggle.off"));
-        }
-
-        private Text positionText() {
-            return Text.translatable("screen.duperautowalk.config.position", Text.translatable("duperautowalk.position." + position.name().toLowerCase()));
-        }
-
-        private Text sizeText() {
-            return Text.translatable("screen.duperautowalk.config.size", iconSize, iconSize);
-        }
-
-        private void updateButtons() {
-            if (feedbackButton != null) {
-                feedbackButton.setMessage(feedbackText());
-            }
-            if (positionButton != null) {
-                positionButton.setMessage(positionText());
-            }
-            if (sizeButton != null) {
-                sizeButton.setMessage(sizeText());
-            }
-        }
-
-        private static <T extends Enum<T>> T next(T current) {
-            T[] values = current.getDeclaringClass().getEnumConstants();
-            return values[(current.ordinal() + 1) % values.length];
-        }
-
-        private static int clamp(int value, int min, int max) {
-            return value < min ? min : Math.min(value, max);
+            previewX = resolveX(this.width, iconSize);
+            previewY = resolveY(this.height, iconSize);
         }
 
         private static int snap(int value, int target) {
             return Math.abs(value - target) <= SNAP_TOLERANCE ? target : value;
-        }
-
-        private static boolean isShiftDown(int modifiers) {
-            return (modifiers & GLFW.GLFW_MOD_SHIFT) != 0;
-        }
-
-        private static boolean isShiftCurrentlyDown() {
-            long handle = MinecraftClient.getInstance().getWindow().getHandle();
-            return GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_LEFT_SHIFT) == GLFW.GLFW_PRESS
-                    || GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_RIGHT_SHIFT) == GLFW.GLFW_PRESS;
         }
     }
 }

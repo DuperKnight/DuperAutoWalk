@@ -38,6 +38,13 @@
   "screen.duperautowalk.config.chat_feedback": "Chat Feedback: %s",
   "screen.duperautowalk.config.position": "Position: %s",
   "screen.duperautowalk.config.size": "Size: %sx%s",
+  "screen.duperautowalk.config.walk_in_gui": "Walk in GUIs: %s",
   "duperautowalk.toggle.on": "On",
-  "duperautowalk.toggle.off": "Off"
+  "duperautowalk.toggle.off": "Off",
+  "screen.duperautowalk.config.hud_feedback": "HUD Icon: %s",
+  "screen.duperautowalk.config.edit_hud": "Edit HUD Position...",
+  "screen.duperautowalk.editor.title": "Edit HUD Position",
+  "screen.duperautowalk.editor.status": "X: %s, Y: %s (%sx%s)",
+  "screen.duperautowalk.editor.help": "Left-drag to move\nDrag corner to resize\nRight-click to toggle HUD icon\nArrow keys to nudge (hold Shift for faster)\nHold Shift while dragging to disable snapping",
+  "screen.duperautowalk.editor.reset": "Reset"
 }

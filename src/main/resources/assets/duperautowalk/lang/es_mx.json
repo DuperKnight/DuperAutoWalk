@@ -38,6 +38,13 @@
   "screen.duperautowalk.config.chat_feedback": "Feedback en chat: %s",
   "screen.duperautowalk.config.position": "Posicion: %s",
   "screen.duperautowalk.config.size": "Tamano: %sx%s",
+  "screen.duperautowalk.config.walk_in_gui": "Caminar en Menús: %s",
   "duperautowalk.toggle.on": "Activado",
-  "duperautowalk.toggle.off": "Desactivado"
+  "duperautowalk.toggle.off": "Desactivado",
+  "screen.duperautowalk.config.hud_feedback": "Icono del HUD: %s",
+  "screen.duperautowalk.config.edit_hud": "Editar Posición del HUD...",
+  "screen.duperautowalk.editor.title": "Editar Posición del HUD",
+  "screen.duperautowalk.editor.status": "X: %s, Y: %s (%sx%s)",
+  "screen.duperautowalk.editor.help": "Arrastra para mover\nArrastra la esquina para redimensionar\nClic derecho para alternar el icono del HUD\nFlechas para ajustar (mantén Shift para ir más rápido)\nMantén Shift al arrastrar para desactivar el ajuste",
+  "screen.duperautowalk.editor.reset": "Restablecer"
 }

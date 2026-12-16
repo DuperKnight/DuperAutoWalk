@@ -1,24 +1,35 @@
 pluginManagement {
     repositories {
-        maven {
-            name = "Fabric"
-            url = uri("https://maven.fabricmc.net/")
-        }
+        maven("https://maven.fabricmc.net/") { name = "Fabric" }
+        maven("https://maven.neoforged.net/releases") { name = "NeoForged" }
         gradlePluginPortal()
+        mavenCentral()
+        maven("https://maven.kikugie.dev/releases") { name = "KikuGie Releases" }
         maven("https://maven.kikugie.dev/snapshots") { name = "KikuGie Snapshots" }
     }
 }
 
 plugins {
-    id("dev.kikugie.stonecutter") version "0.9.6"
+    id("dev.kikugie.stonecutter") version "0.10.1"
 }
 
 stonecutter {
     kotlinController = true
-    centralScript = "build.gradle.kts"
-
     create(rootProject) {
-        versions("1.21.8", "1.21.9", "1.21.11")
-        vcsVersion = "1.21.11"
+        fun match(mcVersion: String, vararg loaders: String) {
+            for (loader in loaders) {
+                version("$mcVersion-$loader", mcVersion)
+                    .buildscript("build.$loader.gradle.kts")
+            }
+        }
+
+        match("26.1.2", "fabric", "neoforge")
+        match("26.2", "fabric", "neoforge")
+        match("26.3", "fabric", "neoforge")
+        match("26.4", "fabric", "neoforge")
+
+        vcsVersion = "26.4-fabric"
     }
 }
+
+rootProject.name = "DuperAutoWalk"
